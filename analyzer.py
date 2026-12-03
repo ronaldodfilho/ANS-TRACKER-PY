@@ -1,72 +1,78 @@
 import re
-from typing import List
-
-import pandas as pd
+from collections import defaultdict
+from typing import Any, Dict, List
 
 from models import Inconsistencia, ResumoDiff
 
 PADRAO_CNPJ = re.compile(r"^\d{14}$")
+NAO_DIGITOS = re.compile(r"\D")
+
+
+def _extrair_registros(dados: Any) -> List[Dict[str, Any]]:
+    if isinstance(dados, list):
+        return dados
+    if isinstance(dados, tuple):
+        return list(dados)
+    if hasattr(dados, "to_dict"):
+        return dados.to_dict("records")
+    return list(dados)
 
 
 def _cnpj_valido(valor: str) -> bool:
-    apenas_numeros = re.sub(r"\D", "", valor)
+    if len(valor) == 14 and valor.isascii() and valor.isdigit():
+        return True
+    apenas_numeros = NAO_DIGITOS.sub("", valor)
     return bool(PADRAO_CNPJ.match(apenas_numeros))
 
 
-def _verificar_cnpj_invalido(df: pd.DataFrame) -> List[Inconsistencia]:
-    inconsistencias = []
-    for _, linha in df.iterrows():
+def analisar_inconsistencias(df: Any) -> List[Inconsistencia]:
+    registros = _extrair_registros(df)
+    cnpjs_invalidos: List[Inconsistencia] = []
+    razoes_vazias: List[Inconsistencia] = []
+    contagem_por_registro: Dict[str, List[str]] = defaultdict(list)
+
+    for linha in registros:
+        reg_ans = str(linha.get("registro_ans", ""))
+        razao = str(linha.get("razao_social", ""))
         cnpj = str(linha.get("cnpj", ""))
+
         if cnpj and not _cnpj_valido(cnpj):
-            inconsistencias.append(
+            cnpjs_invalidos.append(
                 Inconsistencia(
-                    registro_ans=linha.get("registro_ans", ""),
-                    razao_social=linha.get("razao_social", ""),
+                    registro_ans=reg_ans,
+                    razao_social=razao,
                     tipo="cnpj_invalido",
                     descricao=f"CNPJ '{cnpj}' fora do formato esperado (14 digitos)",
                 )
             )
-    return inconsistencias
 
+        contagem_por_registro[reg_ans].append(razao)
 
-def _verificar_duplicatas(df: pd.DataFrame) -> List[Inconsistencia]:
-    inconsistencias = []
-    duplicados = df[df.duplicated(subset=["registro_ans"], keep=False)]
-    for registro_ans, grupo in duplicados.groupby("registro_ans"):
-        inconsistencias.append(
-            Inconsistencia(
-                registro_ans=str(registro_ans),
-                razao_social=grupo.iloc[0].get("razao_social", ""),
-                tipo="registro_duplicado",
-                descricao=f"Registro ANS aparece {len(grupo)}x no mesmo snapshot",
+        if not razao.strip():
+            razoes_vazias.append(
+                Inconsistencia(
+                    registro_ans=reg_ans,
+                    razao_social="",
+                    tipo="razao_social_vazia",
+                    descricao="Operadora sem razao social cadastrada",
+                )
             )
+
+    duplicatas = [
+        Inconsistencia(
+            registro_ans=reg_ans,
+            razao_social=razoes[0] if razoes else "",
+            tipo="registro_duplicado",
+            descricao=f"Registro ANS aparece {len(razoes)}x no mesmo snapshot",
         )
-    return inconsistencias
+        for reg_ans, razoes in sorted(contagem_por_registro.items())
+        if len(razoes) > 1
+    ]
+
+    return cnpjs_invalidos + duplicatas + razoes_vazias
 
 
-def _verificar_razao_social_vazia(df: pd.DataFrame) -> List[Inconsistencia]:
-    inconsistencias = []
-    sem_nome = df[df["razao_social"].str.strip() == ""]
-    for _, linha in sem_nome.iterrows():
-        inconsistencias.append(
-            Inconsistencia(
-                registro_ans=linha.get("registro_ans", ""),
-                razao_social="",
-                tipo="razao_social_vazia",
-                descricao="Operadora sem razao social cadastrada",
-            )
-        )
-    return inconsistencias
-
-
-def analisar_inconsistencias(df: pd.DataFrame) -> List[Inconsistencia]:
-    resultado = []
-    resultado.extend(_verificar_cnpj_invalido(df))
-    resultado.extend(_verificar_duplicatas(df))
-    resultado.extend(_verificar_razao_social_vazia(df))
-    return resultado
-
-
-def enriquecer_diff(resumo: ResumoDiff, df_atual: pd.DataFrame) -> ResumoDiff:
+def enriquecer_diff(resumo: ResumoDiff, df_atual: Any) -> ResumoDiff:
     resumo.inconsistencias = analisar_inconsistencias(df_atual)
     return resumo
+

@@ -1,4 +1,5 @@
 import hashlib
+import time
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -8,6 +9,10 @@ import requests
 
 from config import ARQUIVO_CADOP, PASTA_SNAPSHOTS, URL_ANS
 from github_sync import salvar_snapshot_github
+
+_SESSAO = requests.Session()
+_CACHE_IDENTIFICADOR = {"valor": None, "expira_em": 0.0}
+_TTL_IDENTIFICADOR_SEGUNDOS = 600.0
 
 
 def _montar_url() -> str:
@@ -35,15 +40,24 @@ def snapshot_existe(periodo: str) -> bool:
 
 
 def obter_identificador_recente() -> str:
+    agora = time.monotonic()
+    valor_cache = _CACHE_IDENTIFICADOR["valor"]
+    if valor_cache and agora < _CACHE_IDENTIFICADOR["expira_em"]:
+        return valor_cache
+
+    identificador = datetime.now().strftime("%Y-%m-%d")
     try:
-        resposta = requests.head(_montar_url(), timeout=10)
+        resposta = _SESSAO.head(_montar_url(), timeout=(4, 8))
         last_modified = resposta.headers.get("Last-Modified")
         if last_modified:
             data_dt = parsedate_to_datetime(last_modified)
-            return data_dt.strftime("%Y-%m-%d")
+            identificador = data_dt.strftime("%Y-%m-%d")
     except Exception:
         pass
-    return datetime.now().strftime("%Y-%m-%d")
+
+    _CACHE_IDENTIFICADOR["valor"] = identificador
+    _CACHE_IDENTIFICADOR["expira_em"] = agora + _TTL_IDENTIFICADOR_SEGUNDOS
+    return identificador
 
 
 def garantir_snapshot_recente() -> str:
@@ -65,7 +79,7 @@ def baixar_snapshot(periodo: str) -> Optional[Path]:
     Path(PASTA_SNAPSHOTS).mkdir(parents=True, exist_ok=True)
 
     url = _montar_url()
-    resposta = requests.get(url, timeout=30)
+    resposta = _SESSAO.get(url, timeout=(5, 20))
     resposta.raise_for_status()
     conteudo = resposta.content
 
@@ -81,4 +95,5 @@ def baixar_snapshot(periodo: str) -> Optional[Path]:
     salvar_snapshot_github(f"{periodo}.csv", conteudo)
 
     return caminho
+
 

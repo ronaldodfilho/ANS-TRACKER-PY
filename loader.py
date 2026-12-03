@@ -1,38 +1,11 @@
+import csv
+import io
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
-
-import pandas as pd
+from typing import Dict, List, Tuple
 
 from config import CODIFICACAO, COLUNA_CHAVE, SEPARADOR
-
-
-def _remover_acentos(texto: str) -> str:
-    normalizado = unicodedata.normalize("NFKD", texto)
-    return "".join(c for c in normalizado if not unicodedata.combining(c))
-
-
-def _normalizar_colunas(df: pd.DataFrame) -> pd.DataFrame:
-    novos_nomes = {}
-    for coluna in df.columns:
-        nome = coluna.strip().lower().replace(" ", "_").replace("-", "_")
-        nome = _remover_acentos(nome)
-        if nome == "registro_operadora":
-            nome = COLUNA_CHAVE
-        novos_nomes[coluna] = nome
-    return df.rename(columns=novos_nomes)
-
-
-def _normalizar_valores(df: pd.DataFrame) -> pd.DataFrame:
-    for coluna in df.select_dtypes(include="object").columns:
-        df[coluna] = df[coluna].str.strip().fillna("")
-    return df
-
-
-def _padronizar_chave(df: pd.DataFrame) -> pd.DataFrame:
-    if COLUNA_CHAVE in df.columns:
-        df[COLUNA_CHAVE] = df[COLUNA_CHAVE].astype(str).str.zfill(6)
-    return df
-
 
 MAPA_REGIOES = {
     "1": "Nacional",
@@ -43,35 +16,70 @@ MAPA_REGIOES = {
     "6": "Municipal",
 }
 
-
-def _traduzir_regioes(df: pd.DataFrame) -> pd.DataFrame:
-    if "regiao_de_comercializacao" in df.columns:
-        df["regiao_de_comercializacao"] = (
-            df["regiao_de_comercializacao"]
-            .astype(str)
-            .str.strip()
-            .map(lambda val: MAPA_REGIOES.get(val, val))
-        )
-    return df
+VALORES_NULOS = frozenset({
+    "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan",
+    "1.#IND", "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None",
+    "n/a", "nan", "null",
+})
 
 
-def carregar_snapshot(caminho: Path) -> pd.DataFrame:
+def _remover_acentos(texto: str) -> str:
+    normalizado = unicodedata.normalize("NFKD", texto)
+    return "".join(c for c in normalizado if not unicodedata.combining(c))
+
+
+def _normalizar_nome_coluna(coluna: str) -> str:
+    nome = coluna.lstrip("\ufeff").strip().lower().replace(" ", "_").replace("-", "_")
+    nome = _remover_acentos(nome)
+    if nome == "registro_operadora":
+        return COLUNA_CHAVE
+    return nome
+
+
+@lru_cache(maxsize=32)
+def _carregar_snapshot_cacheado(caminho_str: str, mtime_ns: int, tamanho: int) -> Tuple[Dict[str, str], ...]:
+    conteudo = Path(caminho_str).read_bytes()
     try:
-        df = pd.read_csv(
-            caminho,
-            sep=SEPARADOR,
-            encoding="utf-8",
-            dtype=str,
-        )
-    except (UnicodeDecodeError, Exception):
-        df = pd.read_csv(
-            caminho,
-            sep=SEPARADOR,
-            encoding=CODIFICACAO,
-            dtype=str,
-        )
-    df = _normalizar_colunas(df)
-    df = _normalizar_valores(df)
-    df = _padronizar_chave(df)
-    df = _traduzir_regioes(df)
-    return df
+        texto = conteudo.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = conteudo.decode(CODIFICACAO)
+
+    leitor = csv.reader(io.StringIO(texto), delimiter=SEPARADOR)
+    try:
+        cabecalho_bruto = next(leitor)
+    except StopIteration:
+        return ()
+
+    cabecalho = [_normalizar_nome_coluna(col) for col in cabecalho_bruto]
+    total_colunas = len(cabecalho)
+    idx_chave = cabecalho.index(COLUNA_CHAVE) if COLUNA_CHAVE in cabecalho else -1
+    idx_regiao = (
+        cabecalho.index("regiao_de_comercializacao")
+        if "regiao_de_comercializacao" in cabecalho
+        else -1
+    )
+
+    registros: List[Dict[str, str]] = []
+    nulos = VALORES_NULOS
+    mapa_regioes = MAPA_REGIOES
+
+    for linha in leitor:
+        if not linha:
+            continue
+        if len(linha) < total_colunas:
+            linha.extend([""] * (total_colunas - len(linha)))
+        valores = ["" if val in nulos else val.strip() for val in linha[:total_colunas]]
+        if idx_chave >= 0:
+            valores[idx_chave] = valores[idx_chave].zfill(6)
+        if idx_regiao >= 0:
+            regiao = valores[idx_regiao]
+            valores[idx_regiao] = mapa_regioes.get(regiao, regiao)
+        registros.append(dict(zip(cabecalho, valores)))
+
+    return tuple(registros)
+
+
+def carregar_snapshot(caminho: Path) -> List[Dict[str, str]]:
+    caminho_obj = Path(caminho)
+    stat = caminho_obj.stat()
+    return list(_carregar_snapshot_cacheado(str(caminho_obj.resolve()), stat.st_mtime_ns, stat.st_size))

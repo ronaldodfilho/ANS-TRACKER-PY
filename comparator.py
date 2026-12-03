@@ -1,13 +1,20 @@
-from typing import List
-
-import pandas as pd
+from typing import Any, Dict, Iterable, List
 
 from config import COLUNA_CHAVE, COLUNAS_MONITORADAS
 from models import Alteracao, ResumoDiff
 
 
-def _indexar_por_chave(df: pd.DataFrame) -> dict:
-    return {row[COLUNA_CHAVE]: row.to_dict() for _, row in df.iterrows()}
+def _extrair_registros(dados: Any) -> Iterable[Dict[str, Any]]:
+    if isinstance(dados, (list, tuple)):
+        return dados
+    if hasattr(dados, "to_dict"):
+        return dados.to_dict("records")
+    return list(dados)
+
+
+def _indexar_por_chave(dados: Any) -> Dict[str, Dict[str, Any]]:
+    chave_col = COLUNA_CHAVE
+    return {registro[chave_col]: registro for registro in _extrair_registros(dados)}
 
 
 def _detectar_adicionados(anterior: dict, atual: dict) -> List[dict]:
@@ -21,17 +28,22 @@ def _detectar_removidos(anterior: dict, atual: dict) -> List[dict]:
 
 
 def _detectar_alteracoes(anterior: dict, atual: dict) -> List[Alteracao]:
-    chaves_comuns = set(anterior) & set(atual)
-    alteracoes = []
+    chaves_comuns = sorted(set(anterior) & set(atual))
+    alteracoes: List[Alteracao] = []
+    colunas = COLUNAS_MONITORADAS
 
-    for chave in sorted(chaves_comuns):
+    for chave in chaves_comuns:
         registro_antes = anterior[chave]
         registro_depois = atual[chave]
         razao_social = registro_depois.get("razao_social", "")
 
-        for campo in COLUNAS_MONITORADAS:
-            valor_antes = str(registro_antes.get(campo, ""))
-            valor_depois = str(registro_depois.get(campo, ""))
+        for campo in colunas:
+            valor_antes = registro_antes.get(campo, "")
+            valor_depois = registro_depois.get(campo, "")
+            if type(valor_antes) is not str:
+                valor_antes = str(valor_antes)
+            if type(valor_depois) is not str:
+                valor_depois = str(valor_depois)
 
             if valor_antes != valor_depois:
                 alteracoes.append(
@@ -48,8 +60,8 @@ def _detectar_alteracoes(anterior: dict, atual: dict) -> List[Alteracao]:
 
 
 def comparar(
-    df_anterior: pd.DataFrame,
-    df_atual: pd.DataFrame,
+    df_anterior: Any,
+    df_atual: Any,
     periodo_anterior: str,
     periodo_atual: str,
 ) -> ResumoDiff:
@@ -63,3 +75,4 @@ def comparar(
         removidos=_detectar_removidos(registros_anterior, registros_atual),
         alteracoes=_detectar_alteracoes(registros_anterior, registros_atual),
     )
+

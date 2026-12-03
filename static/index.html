@@ -4,12 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ANS Tracker</title>
-  <link rel="icon" type="image/jpeg" href="/static/LOGO ANS TRACKER.png">
+  <link rel="icon" type="image/png" href="/static/LOGO%20ANS%20TRACKER.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
+  <script src="/static/vue.global.prod.js" defer></script>
   <style>
+    [v-cloak] {
+      display: none !important;
+    }
     * {
       box-sizing: border-box;
       margin: 0;
@@ -414,6 +418,34 @@
       background-color: #1d4ed8;
       transform: translateY(-2px);
     }
+    .rodape-paginacao {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 20px;
+      border-top: 1px solid #e2e8f0;
+      color: #64748b;
+      font-size: 13px;
+      background: #fafafa;
+      border-bottom-left-radius: 8px;
+      border-bottom-right-radius: 8px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .botao-mostrar-todos {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #2563eb;
+      cursor: pointer;
+    }
+    .botao-mostrar-todos:hover {
+      background: #eff6ff;
+      border-color: #93c5fd;
+    }
   </style>
 </head>
 <body>
@@ -421,7 +453,7 @@
     <header>
       <div>
         <h1>ANS Health Tracker</h1>
-        <p class="subtitulo" v-if="resultado">
+        <p class="subtitulo" v-cloak v-if="resultado">
           Comparação cadastral: {{ resultado.periodo_anterior }} até {{ resultado.periodo_atual }}
         </p>
         <p class="subtitulo" v-else>
@@ -430,6 +462,7 @@
       </div>
     </header>
 
+    <div v-cloak>
     <div class="barra-controles">
       <div class="campo-controle">
         <label>Snapshot Base (Anterior):</label>
@@ -632,7 +665,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(item, indice) in alteracoesFiltradas" :key="indice">
+              <tr v-for="(item, indice) in alteracoesVisiveis" :key="item.registro_ans + '-' + item.campo + '-' + indice">
                 <td>{{ item.registro_ans }}</td>
                 <td class="texto-destaque">{{ item.razao_social }}</td>
                 <td><span class="tag-mudanca">{{ item.campo }}</span></td>
@@ -656,7 +689,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(item, indice) in adicionadosFiltrados" :key="indice">
+              <tr v-for="item in adicionadosVisiveis" :key="item.registro_ans">
                 <td>{{ item.registro_ans }}</td>
                 <td>{{ item.cnpj }}</td>
                 <td class="texto-destaque">{{ item.razao_social }}</td>
@@ -680,7 +713,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(item, indice) in removidosFiltrados" :key="indice">
+              <tr v-for="item in removidosVisiveis" :key="item.registro_ans">
                 <td>{{ item.registro_ans }}</td>
                 <td>{{ item.cnpj }}</td>
                 <td class="texto-destaque">{{ item.razao_social }}</td>
@@ -703,7 +736,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(item, indice) in inconsistenciasFiltradas" :key="indice">
+              <tr v-for="(item, indice) in inconsistenciasVisiveis" :key="item.registro_ans + '-' + item.tipo + '-' + indice">
                 <td>{{ item.registro_ans }}</td>
                 <td class="texto-destaque">{{ item.razao_social }}</td>
                 <td><span class="tag-mudanca tag-inconsistencia">{{ item.tipo }}</span></td>
@@ -713,6 +746,14 @@
           </table>
           <div v-else class="vazio">Nenhum registro encontrado.</div>
         </div>
+
+        <div v-if="temMaisLinhas" class="rodape-paginacao">
+          <span>Exibindo {{ totalVisivelAba }} de {{ totalFiltradoAba }} registros</span>
+          <button type="button" class="botao-mostrar-todos" @click="mostrarTodosRegistros">
+            Mostrar todos ({{ totalFiltradoAba }})
+          </button>
+        </div>
+        <div ref="sentinelaTabela" style="height: 1px;"></div>
       </div>
     </div>
 
@@ -726,250 +767,411 @@
         <polyline points="18 15 12 9 6 15"></polyline>
       </svg>
     </button>
+    </div>
   </div>
 
+  <!-- __ANS_BOOTSTRAP__ -->
   <script>
-    const { createApp, ref, computed, onMounted, onUnmounted } = Vue;
+    function iniciarAplicativo() {
+      const { createApp, ref, shallowRef, computed, watch, onMounted, onUnmounted } = Vue;
 
-    createApp({
-      setup() {
-        const resultado = ref(null);
-        const erro = ref(null);
-        const carregando = ref(true);
-        const abaAtiva = ref('alterados');
-        const menuAberto = ref(null);
-        const termoPesquisa = ref('');
-        const campoFiltro = ref('');
-        const ufFiltro = ref('');
-        const modalidadeFiltro = ref('');
-        const mostrarBotaoTopo = ref(false);
-
-        const agora = new Date();
-        const ano = agora.getFullYear();
-        const mes = String(agora.getMonth() + 1).padStart(2, '0');
-        const mesAtual = `${ano}-${mes}`;
-
-        const urlParams = new URLSearchParams(window.location.search);
-        const urlAnterior = urlParams.get('anterior') || urlParams.get('periodo_anterior');
-        const urlAtual = urlParams.get('atual') || urlParams.get('periodo_atual');
-
-        const snapshotsDisponiveis = ref(['2026-06', '2026-07', mesAtual]);
-        const periodoAnterior = ref(urlAnterior || '2026-06');
-        const periodoAtual = ref(urlAtual || mesAtual);
-        const copiado = ref(false);
-
-        function filtrarLista(lista) {
-          if (!lista) return [];
-          const termo = termoPesquisa.value.trim().toLowerCase();
-          if (!termo) return lista;
-          return lista.filter(item =>
-            Object.values(item).some(val =>
-              String(val).toLowerCase().includes(termo)
-            )
-          );
-        }
-
-        const camposDisponiveis = computed(() => {
-          if (!resultado.value?.alteracoes) return [];
-          const campos = new Set(resultado.value.alteracoes.map(a => a.campo).filter(Boolean));
-          return Array.from(campos).sort();
-        });
-
-        const ufsDisponiveis = computed(() => {
-          const lista = abaAtiva.value === 'adicionados'
-            ? resultado.value?.adicionados
-            : resultado.value?.removidos;
-          if (!lista) return [];
-          const ufs = new Set(lista.map(item => item.uf).filter(Boolean));
-          return Array.from(ufs).sort();
-        });
-
-        const modalidadesDisponiveis = computed(() => {
-          const lista = abaAtiva.value === 'adicionados'
-            ? resultado.value?.adicionados
-            : resultado.value?.removidos;
-          if (!lista) return [];
-          const mods = new Set(lista.map(item => item.modalidade).filter(Boolean));
-          return Array.from(mods).sort();
-        });
-
-        const alteracoesFiltradas = computed(() => {
-          let lista = resultado.value?.alteracoes || [];
-          if (campoFiltro.value) {
-            lista = lista.filter(item => item.campo === campoFiltro.value);
-          }
-          return filtrarLista(lista);
-        });
-
-        const adicionadosFiltrados = computed(() => {
-          let lista = resultado.value?.adicionados || [];
-          if (ufFiltro.value) {
-            lista = lista.filter(item => item.uf === ufFiltro.value);
-          }
-          if (modalidadeFiltro.value) {
-            lista = lista.filter(item => item.modalidade === modalidadeFiltro.value);
-          }
-          return filtrarLista(lista);
-        });
-
-        const removidosFiltrados = computed(() => {
-          let lista = resultado.value?.removidos || [];
-          if (ufFiltro.value) {
-            lista = lista.filter(item => item.uf === ufFiltro.value);
-          }
-          if (modalidadeFiltro.value) {
-            lista = lista.filter(item => item.modalidade === modalidadeFiltro.value);
-          }
-          return filtrarLista(lista);
-        });
-
-        const inconsistenciasFiltradas = computed(() => filtrarLista(resultado.value?.inconsistencias));
-
-        const gruposMeses = computed(() => {
-          const mapa = {};
-          for (const snap of snapshotsDisponiveis.value) {
-            const chaveMes = snap.substring(0, 7);
-            if (!mapa[chaveMes]) {
-              mapa[chaveMes] = [];
-            }
-            mapa[chaveMes].push(snap);
-          }
-          return Object.keys(mapa).sort().reverse().map(chaveMes => ({
-            mes: chaveMes,
-            arquivos: mapa[chaveMes].sort().reverse()
-          }));
-        });
-
-        const urlDownloadCsv = computed(() => {
-          return `/api/download-csv?periodo_anterior=${encodeURIComponent(periodoAnterior.value)}&periodo_atual=${encodeURIComponent(periodoAtual.value)}`;
-        });
-
-        function alternarMenu(tipo) {
-          menuAberto.value = menuAberto.value === tipo ? null : tipo;
-        }
-
-        function selecionarPeriodo(tipo, valor) {
-          if (tipo === 'anterior') {
-            periodoAnterior.value = valor;
-          } else {
-            periodoAtual.value = valor;
-          }
-          menuAberto.value = null;
-        }
-
-        function fecharMenu() {
-          menuAberto.value = null;
-        }
-
-        function atualizarUrl() {
-          const url = new URL(window.location.href);
-          url.searchParams.set('anterior', periodoAnterior.value);
-          url.searchParams.set('atual', periodoAtual.value);
-          window.history.replaceState({}, '', url.toString());
-        }
-
-        async function copiarLink() {
-          atualizarUrl();
-          try {
-            await navigator.clipboard.writeText(window.location.href);
-            copiado.value = true;
-            setTimeout(() => { copiado.value = false; }, 2000);
-          } catch (e) {
-            prompt('Copie a URL:', window.location.href);
-          }
-        }
-
-        async function buscarSnapshots() {
-          try {
-            const resp = await fetch('/api/snapshots');
-            if (resp.ok) {
-              const lista = await resp.json();
-              if (Array.isArray(lista) && lista.length > 0) {
-                snapshotsDisponiveis.value = [...new Set([...lista, ...(urlAnterior ? [urlAnterior] : []), ...(urlAtual ? [urlAtual] : [])])];
-                if (!urlAnterior && !lista.includes(periodoAnterior.value)) {
-                  periodoAnterior.value = lista[0];
-                }
-                if (!urlAtual) {
-                  periodoAtual.value = lista[lista.length - 1];
-                }
+      function indexarBusca(lista) {
+        if (!Array.isArray(lista)) return [];
+        for (let i = 0; i < lista.length; i++) {
+          const item = lista[i];
+          if (item && typeof item._busca !== 'string') {
+            let texto = '';
+            for (const chave in item) {
+              if (chave !== '_busca' && item[chave] != null) {
+                texto += ' ' + String(item[chave]);
               }
             }
-          } catch (e) {
-            console.error('Falha ao obter lista de snapshots', e);
+            Object.defineProperty(item, '_busca', {
+              value: texto.toLowerCase(),
+              enumerable: false
+            });
           }
         }
-
-        async function carregarDados() {
-          atualizarUrl();
-          erro.value = null;
-          carregando.value = true;
-          try {
-            const url = `/api/dados?periodo_anterior=${encodeURIComponent(periodoAnterior.value)}&periodo_atual=${encodeURIComponent(periodoAtual.value)}`;
-            const resposta = await fetch(url);
-            if (!resposta.ok) {
-              const dadosErro = await resposta.json();
-              throw new Error(dadosErro.detail || 'Falha ao processar comparacao.');
-            }
-            resultado.value = await resposta.json();
-          } catch (e) {
-            erro.value = e.message;
-          } finally {
-            carregando.value = false;
-          }
-        }
-
-        function monitorarScroll() {
-          mostrarBotaoTopo.value = window.scrollY > 300;
-        }
-
-        function voltarAoTopo() {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-
-        onMounted(async () => {
-          window.addEventListener('click', fecharMenu);
-          window.addEventListener('scroll', monitorarScroll);
-          await buscarSnapshots();
-          await carregarDados();
-        });
-
-        onUnmounted(() => {
-          window.removeEventListener('click', fecharMenu);
-          window.removeEventListener('scroll', monitorarScroll);
-        });
-
-        return {
-          resultado,
-          erro,
-          carregando,
-          abaAtiva,
-          menuAberto,
-          termoPesquisa,
-          campoFiltro,
-          ufFiltro,
-          modalidadeFiltro,
-          camposDisponiveis,
-          ufsDisponiveis,
-          modalidadesDisponiveis,
-          alteracoesFiltradas,
-          adicionadosFiltrados,
-          removidosFiltrados,
-          inconsistenciasFiltradas,
-          gruposMeses,
-          snapshotsDisponiveis,
-          periodoAnterior,
-          periodoAtual,
-          urlDownloadCsv,
-          alternarMenu,
-          selecionarPeriodo,
-          carregarDados,
-          copiado,
-          copiarLink,
-          mostrarBotaoTopo,
-          voltarAoTopo
-        };
+        return lista;
       }
-    }).mount('#aplicativo');
+
+      function prepararPayload(dados) {
+        if (!dados) return null;
+        indexarBusca(dados.alteracoes);
+        indexarBusca(dados.adicionados);
+        indexarBusca(dados.removidos);
+        indexarBusca(dados.inconsistencias);
+        return dados;
+      }
+
+      function lerBootstrap() {
+        const el = document.getElementById('ans-bootstrap');
+        if (!el || !el.textContent) return null;
+        try {
+          return JSON.parse(el.textContent);
+        } catch (_) {
+          return null;
+        }
+      }
+
+      createApp({
+        setup() {
+          const bootstrap = lerBootstrap();
+          const dadosIniciais = bootstrap?.dados ? prepararPayload(bootstrap.dados) : null;
+
+          const resultado = shallowRef(dadosIniciais);
+          const erro = ref(null);
+          const carregando = ref(!dadosIniciais);
+          const abaAtiva = ref('alterados');
+          const menuAberto = ref(null);
+          const termoPesquisa = ref('');
+          const termoDebounced = ref('');
+          const campoFiltro = ref('');
+          const ufFiltro = ref('');
+          const modalidadeFiltro = ref('');
+          const mostrarBotaoTopo = ref(false);
+
+          const PASSO_LINHAS = 80;
+          const limiteVisivel = ref(PASSO_LINHAS);
+          const sentinelaTabela = ref(null);
+          let observadorScroll = null;
+          let timerPesquisa = null;
+          let controladorRequisicao = null;
+
+          watch(termoPesquisa, (novoValor) => {
+            clearTimeout(timerPesquisa);
+            if (!novoValor) {
+              termoDebounced.value = '';
+              return;
+            }
+            timerPesquisa = setTimeout(() => {
+              termoDebounced.value = novoValor;
+            }, 90);
+          });
+
+          const agora = new Date();
+          const ano = agora.getFullYear();
+          const mes = String(agora.getMonth() + 1).padStart(2, '0');
+          const mesAtual = `${ano}-${mes}`;
+
+          const urlParams = new URLSearchParams(window.location.search);
+          const urlAnterior = urlParams.get('anterior') || urlParams.get('periodo_anterior');
+          const urlAtual = urlParams.get('atual') || urlParams.get('periodo_atual');
+
+          const listaBootstrap = Array.isArray(bootstrap?.snapshots) && bootstrap.snapshots.length > 0
+            ? bootstrap.snapshots
+            : ['2026-06', '2026-07', mesAtual];
+
+          const snapshotsDisponiveis = ref([
+            ...new Set([
+              ...listaBootstrap,
+              ...(urlAnterior ? [urlAnterior] : []),
+              ...(urlAtual ? [urlAtual] : []),
+            ])
+          ]);
+
+          const padraoAnterior = dadosIniciais?.periodo_anterior
+            || urlAnterior
+            || (listaBootstrap.includes('2026-06') ? '2026-06' : listaBootstrap[0]);
+          const padraoAtual = dadosIniciais?.periodo_atual
+            || urlAtual
+            || listaBootstrap[listaBootstrap.length - 1];
+
+          const periodoAnterior = ref(padraoAnterior);
+          const periodoAtual = ref(padraoAtual);
+          const copiado = ref(false);
+
+          function filtrarLista(lista) {
+            if (!lista || lista.length === 0) return [];
+            const termo = termoDebounced.value.trim().toLowerCase();
+            if (!termo) return lista;
+            return lista.filter(item => item._busca ? item._busca.includes(termo) : false);
+          }
+
+          const camposDisponiveis = computed(() => {
+            if (!resultado.value?.alteracoes) return [];
+            const campos = new Set(resultado.value.alteracoes.map(a => a.campo).filter(Boolean));
+            return Array.from(campos).sort();
+          });
+
+          const ufsDisponiveis = computed(() => {
+            const lista = abaAtiva.value === 'adicionados'
+              ? resultado.value?.adicionados
+              : resultado.value?.removidos;
+            if (!lista) return [];
+            const ufs = new Set(lista.map(item => item.uf).filter(Boolean));
+            return Array.from(ufs).sort();
+          });
+
+          const modalidadesDisponiveis = computed(() => {
+            const lista = abaAtiva.value === 'adicionados'
+              ? resultado.value?.adicionados
+              : resultado.value?.removidos;
+            if (!lista) return [];
+            const mods = new Set(lista.map(item => item.modalidade).filter(Boolean));
+            return Array.from(mods).sort();
+          });
+
+          const alteracoesFiltradas = computed(() => {
+            let lista = resultado.value?.alteracoes || [];
+            if (campoFiltro.value) {
+              lista = lista.filter(item => item.campo === campoFiltro.value);
+            }
+            return filtrarLista(lista);
+          });
+
+          const adicionadosFiltrados = computed(() => {
+            let lista = resultado.value?.adicionados || [];
+            if (ufFiltro.value) {
+              lista = lista.filter(item => item.uf === ufFiltro.value);
+            }
+            if (modalidadeFiltro.value) {
+              lista = lista.filter(item => item.modalidade === modalidadeFiltro.value);
+            }
+            return filtrarLista(lista);
+          });
+
+          const removidosFiltrados = computed(() => {
+            let lista = resultado.value?.removidos || [];
+            if (ufFiltro.value) {
+              lista = lista.filter(item => item.uf === ufFiltro.value);
+            }
+            if (modalidadeFiltro.value) {
+              lista = lista.filter(item => item.modalidade === modalidadeFiltro.value);
+            }
+            return filtrarLista(lista);
+          });
+
+          const inconsistenciasFiltradas = computed(() => filtrarLista(resultado.value?.inconsistencias));
+
+          const alteracoesVisiveis = computed(() => alteracoesFiltradas.value.slice(0, limiteVisivel.value));
+          const adicionadosVisiveis = computed(() => adicionadosFiltrados.value.slice(0, limiteVisivel.value));
+          const removidosVisiveis = computed(() => removidosFiltrados.value.slice(0, limiteVisivel.value));
+          const inconsistenciasVisiveis = computed(() => inconsistenciasFiltradas.value.slice(0, limiteVisivel.value));
+
+          const totalFiltradoAba = computed(() => {
+            if (abaAtiva.value === 'alterados') return alteracoesFiltradas.value.length;
+            if (abaAtiva.value === 'adicionados') return adicionadosFiltrados.value.length;
+            if (abaAtiva.value === 'removidos') return removidosFiltrados.value.length;
+            return inconsistenciasFiltradas.value.length;
+          });
+
+          const totalVisivelAba = computed(() => Math.min(limiteVisivel.value, totalFiltradoAba.value));
+          const temMaisLinhas = computed(() => totalFiltradoAba.value > limiteVisivel.value);
+
+          function mostrarTodosRegistros() {
+            limiteVisivel.value = totalFiltradoAba.value;
+          }
+
+          watch([abaAtiva, termoDebounced, campoFiltro, ufFiltro, modalidadeFiltro, resultado], () => {
+            limiteVisivel.value = PASSO_LINHAS;
+          });
+
+          const gruposMeses = computed(() => {
+            const mapa = {};
+            for (const snap of snapshotsDisponiveis.value) {
+              const chaveMes = snap.substring(0, 7);
+              if (!mapa[chaveMes]) {
+                mapa[chaveMes] = [];
+              }
+              mapa[chaveMes].push(snap);
+            }
+            return Object.keys(mapa).sort().reverse().map(chaveMes => ({
+              mes: chaveMes,
+              arquivos: mapa[chaveMes].sort().reverse()
+            }));
+          });
+
+          const urlDownloadCsv = computed(() => {
+            return `/api/download-csv?periodo_anterior=${encodeURIComponent(periodoAnterior.value)}&periodo_atual=${encodeURIComponent(periodoAtual.value)}`;
+          });
+
+          function alternarMenu(tipo) {
+            menuAberto.value = menuAberto.value === tipo ? null : tipo;
+          }
+
+          function selecionarPeriodo(tipo, valor) {
+            if (tipo === 'anterior') {
+              periodoAnterior.value = valor;
+            } else {
+              periodoAtual.value = valor;
+            }
+            menuAberto.value = null;
+          }
+
+          function fecharMenu() {
+            menuAberto.value = null;
+          }
+
+          function atualizarUrl() {
+            const url = new URL(window.location.href);
+            url.searchParams.set('anterior', periodoAnterior.value);
+            url.searchParams.set('atual', periodoAtual.value);
+            window.history.replaceState({}, '', url.toString());
+          }
+
+          async function copiarLink() {
+            atualizarUrl();
+            try {
+              await navigator.clipboard.writeText(window.location.href);
+              copiado.value = true;
+              setTimeout(() => { copiado.value = false; }, 2000);
+            } catch (e) {
+              prompt('Copie a URL:', window.location.href);
+            }
+          }
+
+          async function buscarSnapshots() {
+            try {
+              const resp = await fetch('/api/snapshots');
+              if (resp.ok) {
+                const lista = await resp.json();
+                if (Array.isArray(lista) && lista.length > 0) {
+                  snapshotsDisponiveis.value = [...new Set([...lista, ...(urlAnterior ? [urlAnterior] : []), ...(urlAtual ? [urlAtual] : [])])];
+                  if (!urlAnterior && !lista.includes(periodoAnterior.value)) {
+                    periodoAnterior.value = lista[0];
+                  }
+                  if (!urlAtual) {
+                    periodoAtual.value = lista[lista.length - 1];
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('Falha ao obter lista de snapshots', e);
+            }
+          }
+
+          async function carregarDados() {
+            atualizarUrl();
+            erro.value = null;
+            carregando.value = true;
+            if (controladorRequisicao) {
+              controladorRequisicao.abort();
+            }
+            controladorRequisicao = new AbortController();
+            try {
+              const url = `/api/dados?periodo_anterior=${encodeURIComponent(periodoAnterior.value)}&periodo_atual=${encodeURIComponent(periodoAtual.value)}`;
+              const resposta = await fetch(url, { signal: controladorRequisicao.signal });
+              if (!resposta.ok) {
+                const dadosErro = await resposta.json();
+                throw new Error(dadosErro.detail || 'Falha ao processar comparacao.');
+              }
+              const dados = prepararPayload(await resposta.json());
+              resultado.value = dados;
+              periodoAnterior.value = dados.periodo_anterior;
+              periodoAtual.value = dados.periodo_atual;
+            } catch (e) {
+              if (e.name !== 'AbortError') {
+                erro.value = e.message;
+              }
+            } finally {
+              carregando.value = false;
+            }
+          }
+
+          function monitorarScroll() {
+            mostrarBotaoTopo.value = window.scrollY > 300;
+          }
+
+          function voltarAoTopo() {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+
+          function configurarObservadorTabela() {
+            if (!('IntersectionObserver' in window)) return;
+            observadorScroll = new IntersectionObserver((entradas) => {
+              if (entradas[0]?.isIntersecting && temMaisLinhas.value) {
+                limiteVisivel.value += 120;
+              }
+            }, { rootMargin: '400px' });
+          }
+
+          watch(sentinelaTabela, (el) => {
+            if (!observadorScroll) return;
+            observadorScroll.disconnect();
+            if (el) {
+              observadorScroll.observe(el);
+            }
+          });
+
+          onMounted(async () => {
+            window.addEventListener('click', fecharMenu);
+            window.addEventListener('scroll', monitorarScroll, { passive: true });
+            configurarObservadorTabela();
+
+            if (!dadosIniciais) {
+              if (!bootstrap?.snapshots) {
+                await buscarSnapshots();
+              }
+              await carregarDados();
+            }
+          });
+
+          onUnmounted(() => {
+            window.removeEventListener('click', fecharMenu);
+            window.removeEventListener('scroll', monitorarScroll);
+            if (observadorScroll) {
+              observadorScroll.disconnect();
+            }
+          });
+
+          return {
+            resultado,
+            erro,
+            carregando,
+            abaAtiva,
+            menuAberto,
+            termoPesquisa,
+            campoFiltro,
+            ufFiltro,
+            modalidadeFiltro,
+            camposDisponiveis,
+            ufsDisponiveis,
+            modalidadesDisponiveis,
+            alteracoesFiltradas,
+            adicionadosFiltrados,
+            removidosFiltrados,
+            inconsistenciasFiltradas,
+            alteracoesVisiveis,
+            adicionadosVisiveis,
+            removidosVisiveis,
+            inconsistenciasVisiveis,
+            temMaisLinhas,
+            totalVisivelAba,
+            totalFiltradoAba,
+            mostrarTodosRegistros,
+            sentinelaTabela,
+            gruposMeses,
+            snapshotsDisponiveis,
+            periodoAnterior,
+            periodoAtual,
+            urlDownloadCsv,
+            alternarMenu,
+            selecionarPeriodo,
+            carregarDados,
+            copiado,
+            copiarLink,
+            mostrarBotaoTopo,
+            voltarAoTopo
+          };
+        }
+      }).mount('#aplicativo');
+    }
+
+    if (window.Vue) {
+      iniciarAplicativo();
+    } else {
+      window.addEventListener('DOMContentLoaded', () => {
+        if (window.Vue) {
+          iniciarAplicativo();
+        } else {
+          const fallback = document.createElement('script');
+          fallback.src = 'https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js';
+          fallback.onload = iniciarAplicativo;
+          document.head.appendChild(fallback);
+        }
+      });
+    }
   </script>
 </body>
 </html>
