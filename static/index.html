@@ -387,14 +387,112 @@
       color: #94a3b8;
       font-size: 14px;
     }
-    .carregando {
-      padding: 48px;
-      text-align: center;
-      color: #64748b;
-      font-size: 15px;
-      background: #ffffff;
-      border-radius: 8px;
-      border: 1px solid #e2e8f0;
+    .esqueleto {
+      position: relative;
+      display: inline-block;
+      overflow: hidden;
+      background-color: #e2e8f0;
+      border-radius: 6px;
+      vertical-align: middle;
+    }
+    .esqueleto::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      transform: translateX(-100%);
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.65) 50%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      animation: brilhoEsqueleto 1.4s ease-in-out infinite;
+      will-change: transform;
+    }
+    @keyframes brilhoEsqueleto {
+      100% {
+        transform: translateX(100%);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .esqueleto::after {
+        animation: none;
+      }
+    }
+    .esqueleto-subtitulo-wrap {
+      height: 20px;
+      display: flex;
+      align-items: center;
+    }
+    .esq-subtitulo {
+      width: 270px;
+      max-width: 75vw;
+      height: 14px;
+      border-radius: 4px;
+    }
+    .esq-label {
+      width: 130px;
+      height: 13px;
+      border-radius: 4px;
+    }
+    .esq-seletor {
+      width: 160px;
+      height: 35px;
+      border-radius: 6px;
+    }
+    .esq-botao {
+      width: 106px;
+      height: 36px;
+      border-radius: 6px;
+    }
+    .esq-botao-sec {
+      width: 118px;
+      height: 35px;
+      border-radius: 6px;
+    }
+    .esq-metrica-titulo {
+      display: block;
+      width: 110px;
+      height: 13px;
+      margin-bottom: 10px;
+      border-radius: 4px;
+    }
+    .esq-metrica-valor {
+      display: block;
+      width: 58px;
+      height: 24px;
+      border-radius: 5px;
+    }
+    .esq-aba {
+      height: 16px;
+      margin: 11px 12px;
+      border-radius: 4px;
+    }
+    .esq-filtro {
+      width: 155px;
+      height: 34px;
+      border-radius: 6px;
+    }
+    .esq-pesquisa {
+      width: 260px;
+      max-width: 100%;
+      height: 34px;
+      border-radius: 6px;
+    }
+    .esq-th {
+      height: 13px;
+      border-radius: 4px;
+      background-color: #cbd5e1;
+    }
+    .esq-celula {
+      height: 14px;
+      border-radius: 4px;
+    }
+    .esq-tag {
+      width: 96px;
+      height: 22px;
+      border-radius: 4px;
+      background-color: #dbeafe;
     }
     .botao-topo {
       position: fixed;
@@ -453,14 +551,72 @@
     <header>
       <div>
         <h1>ANS Health Tracker</h1>
-        <p class="subtitulo" v-cloak v-if="resultado">
+        <p class="subtitulo" v-cloak v-if="resultado && !carregando">
           Comparação cadastral: {{ resultado.periodo_anterior }} até {{ resultado.periodo_atual }}
         </p>
-        <p class="subtitulo" v-else>
-          Carregando dados cadastrais da ANS...
+        <p class="subtitulo" v-cloak v-else-if="erro && !carregando">
+          Falha ao carregar dados cadastrais da ANS.
         </p>
+        <div class="esqueleto-subtitulo-wrap" v-else>
+          <span class="esqueleto esq-subtitulo"></span>
+        </div>
       </div>
     </header>
+
+    <!-- Esqueleto nativo exibido instantaneamente antes do Vue montar -->
+    <div v-if="false" aria-hidden="true">
+      <div class="barra-controles">
+        <div class="campo-controle">
+          <span class="esqueleto esq-label"></span>
+          <span class="esqueleto esq-seletor"></span>
+        </div>
+        <div class="campo-controle">
+          <span class="esqueleto esq-label"></span>
+          <span class="esqueleto esq-seletor"></span>
+        </div>
+        <span class="esqueleto esq-botao"></span>
+        <span class="esqueleto esq-botao-sec"></span>
+      </div>
+      <div class="grade-metricas">
+        <div class="cartao-metrica"><span class="esqueleto esq-metrica-titulo"></span><span class="esqueleto esq-metrica-valor"></span></div>
+        <div class="cartao-metrica"><span class="esqueleto esq-metrica-titulo"></span><span class="esqueleto esq-metrica-valor"></span></div>
+        <div class="cartao-metrica"><span class="esqueleto esq-metrica-titulo"></span><span class="esqueleto esq-metrica-valor"></span></div>
+        <div class="cartao-metrica"><span class="esqueleto esq-metrica-titulo"></span><span class="esqueleto esq-metrica-valor"></span></div>
+      </div>
+      <div class="cabecalho-tabela">
+        <div class="abas">
+          <span class="esqueleto esq-aba" style="width: 112px;"></span>
+          <span class="esqueleto esq-aba" style="width: 82px;"></span>
+          <span class="esqueleto esq-aba" style="width: 102px;"></span>
+          <span class="esqueleto esq-aba" style="width: 126px;"></span>
+        </div>
+        <div class="controles-tabela">
+          <span class="esqueleto esq-filtro"></span>
+          <span class="esqueleto esq-pesquisa"></span>
+        </div>
+      </div>
+      <div class="painel-tabela">
+        <table>
+          <thead>
+            <tr>
+              <th><span class="esqueleto esq-th" style="width: 88px;"></span></th>
+              <th><span class="esqueleto esq-th" style="width: 110px;"></span></th>
+              <th><span class="esqueleto esq-th" style="width: 64px;"></span></th>
+              <th><span class="esqueleto esq-th" style="width: 96px;"></span></th>
+              <th><span class="esqueleto esq-th" style="width: 84px;"></span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="esqueleto esq-celula" style="width: 60px;"></span></td><td><span class="esqueleto esq-celula" style="width: 72%;"></span></td><td><span class="esqueleto esq-tag"></span></td><td><span class="esqueleto esq-celula" style="width: 58%;"></span></td><td><span class="esqueleto esq-celula" style="width: 64%;"></span></td></tr>
+            <tr><td><span class="esqueleto esq-celula" style="width: 60px;"></span></td><td><span class="esqueleto esq-celula" style="width: 56%;"></span></td><td><span class="esqueleto esq-tag"></span></td><td><span class="esqueleto esq-celula" style="width: 68%;"></span></td><td><span class="esqueleto esq-celula" style="width: 50%;"></span></td></tr>
+            <tr><td><span class="esqueleto esq-celula" style="width: 60px;"></span></td><td><span class="esqueleto esq-celula" style="width: 80%;"></span></td><td><span class="esqueleto esq-tag"></span></td><td><span class="esqueleto esq-celula" style="width: 45%;"></span></td><td><span class="esqueleto esq-celula" style="width: 70%;"></span></td></tr>
+            <tr><td><span class="esqueleto esq-celula" style="width: 60px;"></span></td><td><span class="esqueleto esq-celula" style="width: 64%;"></span></td><td><span class="esqueleto esq-tag"></span></td><td><span class="esqueleto esq-celula" style="width: 62%;"></span></td><td><span class="esqueleto esq-celula" style="width: 54%;"></span></td></tr>
+            <tr><td><span class="esqueleto esq-celula" style="width: 60px;"></span></td><td><span class="esqueleto esq-celula" style="width: 50%;"></span></td><td><span class="esqueleto esq-tag"></span></td><td><span class="esqueleto esq-celula" style="width: 74%;"></span></td><td><span class="esqueleto esq-celula" style="width: 60%;"></span></td></tr>
+            <tr><td><span class="esqueleto esq-celula" style="width: 60px;"></span></td><td><span class="esqueleto esq-celula" style="width: 76%;"></span></td><td><span class="esqueleto esq-tag"></span></td><td><span class="esqueleto esq-celula" style="width: 52%;"></span></td><td><span class="esqueleto esq-celula" style="width: 66%;"></span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
 
     <div v-cloak>
     <div class="barra-controles">
@@ -544,8 +700,49 @@
       {{ erro }}
     </div>
 
-    <div v-if="carregando" class="carregando">
-      Obtendo e processando dados cadastrais da ANS...
+    <div v-if="carregando" aria-busy="true" aria-label="Carregando dados cadastrais da ANS">
+      <div class="grade-metricas">
+        <div v-for="n in 4" :key="'esq-card-' + n" class="cartao-metrica">
+          <span class="esqueleto esq-metrica-titulo"></span>
+          <span class="esqueleto esq-metrica-valor"></span>
+        </div>
+      </div>
+
+      <div class="cabecalho-tabela">
+        <div class="abas">
+          <span class="esqueleto esq-aba" style="width: 112px;"></span>
+          <span class="esqueleto esq-aba" style="width: 82px;"></span>
+          <span class="esqueleto esq-aba" style="width: 102px;"></span>
+          <span class="esqueleto esq-aba" style="width: 126px;"></span>
+        </div>
+        <div class="controles-tabela">
+          <span class="esqueleto esq-filtro"></span>
+          <span class="esqueleto esq-pesquisa"></span>
+        </div>
+      </div>
+
+      <div class="painel-tabela">
+        <table>
+          <thead>
+            <tr>
+              <th><span class="esqueleto esq-th" style="width: 88px;"></span></th>
+              <th><span class="esqueleto esq-th" style="width: 110px;"></span></th>
+              <th><span class="esqueleto esq-th" style="width: 64px;"></span></th>
+              <th><span class="esqueleto esq-th" style="width: 96px;"></span></th>
+              <th><span class="esqueleto esq-th" style="width: 84px;"></span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(larguras, idx) in linhasEsqueleto" :key="'esq-row-' + idx">
+              <td><span class="esqueleto esq-celula" style="width: 60px;"></span></td>
+              <td><span class="esqueleto esq-celula" :style="{ width: larguras[0] }"></span></td>
+              <td><span class="esqueleto esq-tag"></span></td>
+              <td><span class="esqueleto esq-celula" :style="{ width: larguras[1] }"></span></td>
+              <td><span class="esqueleto esq-celula" :style="{ width: larguras[2] }"></span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <div v-else-if="resultado">
@@ -834,6 +1031,16 @@
           const PASSO_LINHAS = 80;
           const limiteVisivel = ref(PASSO_LINHAS);
           const sentinelaTabela = ref(null);
+          const linhasEsqueleto = [
+            ['72%', '58%', '64%'],
+            ['56%', '68%', '50%'],
+            ['80%', '45%', '70%'],
+            ['64%', '62%', '54%'],
+            ['50%', '74%', '60%'],
+            ['76%', '52%', '66%'],
+            ['60%', '64%', '48%'],
+            ['68%', '55%', '72%'],
+          ];
           let observadorScroll = null;
           let timerPesquisa = null;
           let controladorRequisicao = null;
@@ -1141,6 +1348,7 @@
             totalFiltradoAba,
             mostrarTodosRegistros,
             sentinelaTabela,
+            linhasEsqueleto,
             gruposMeses,
             snapshotsDisponiveis,
             periodoAnterior,
